@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Agent Authority Protocol REST API reference for hosted sync, ordered event append, scope verification, handoff signing, and bundle verification." />
+  <title>API Reference · Agent Authority Protocol</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="overline">Agent Authority Protocol</p>
+      <h1>API Reference</h1>
+    </div>
+    <nav aria-label="API sections">
+      <a href="index.html">Workbench</a>
+      <a href="#auth">Auth</a>
+      <a href="#events">Events</a>
+      <a href="#tree">Tree</a>
+      <a href="#scope">Scope</a>
+      <a href="#handoff">Handoff</a>
+      <a href="#bundles">Bundles</a>
+      <a href="#errors">Errors</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero-band" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="overline">Hosted sync surface</p>
+        <h2 id="hero-title">REST API for ordered authority events. The local CLI, OpenClaw skill, and MCP server cover most use cases without ever touching this API.</h2>
+        <div class="why-order-panel" aria-label="API at a glance">
+          <h3>What this API is for</h3>
+          <ul>
+            <li><strong>Sync</strong><span>append local authority events to a hosted ledger</span></li>
+            <li><strong>Verify</strong><span>check that a claimed parent, scope, or bundle is valid</span></li>
+            <li><strong>Federate</strong><span>let two agents on different hosts share a signed chain</span></li>
+            <li><strong>Compliance</strong><span>generate exportable authority reports for audit</span></li>
+          </ul>
+        </div>
+      </div>
+      <div class="health-grid" aria-label="API at a glance">
+        <article><span>Base URL</span><strong>afaprotocol.onrender.com</strong><small>HTTPS only</small></article>
+        <article><span>Versioning</span><strong>/v1</strong><small>semver minor; major bumps deprecate 90 days</small></article>
+        <article><span>Auth</span><strong>Bearer + HMAC</strong><small>SHA256 over canonical request</small></article>
+        <article><span>Rate limit</span><strong>per token</strong><small>tier-dependent; see headers</small></article>
+      </div>
+    </section>
+
+    <section class="section-shell" id="auth" aria-labelledby="auth-title">
+      <div class="section-heading-row">
+        <div>
+          <p class="overline">Authentication</p>
+          <h2 id="auth-title">Bearer Token + HMAC-SHA256 Request Signature</h2>
+        </div>
+        <span class="status-pill">Two layers, both required</span>
+      </div>
+      <div class="two-column">
+        <div class="conserved-list">
+          <h3>Token format</h3>
+          <ul>
+            <li><strong>Bearer JWT</strong><span>HS256, 30-min TTL, exchanged from a long-lived API key</span></li>
+            <li><strong>Header</strong><span><code>Authorization: Bearer &lt;jwt&gt;</code></span></li>
+            <li><strong>Issue endpoint</strong><span><code>POST /v1/auth/token</code></span></li>
+            <li><strong>Rotation</strong><span>API keys rotated by org admin; JWTs auto-refresh on expiry</span></li>
+          </ul>
+        </div>
+        <div class="conserved-list">
+          <h3>Request signature</h3>
+          <ul>
+            <li><strong>Algorithm</strong><span>HMAC-SHA256 over canonical request string</span></li>
+            <li><strong>Header</strong><span><code>X-AA-Signature: sha256=&lt;hex&gt;</code></span></li>
+            <li><strong>Timestamp</strong><span><code>X-AA-Timestamp: &lt;unix seconds&gt;</code> (±300s window)</span></li>
+            <li><strong>Nonce</strong><span><code>X-AA-Nonce: &lt;uuid v4&gt;</code> for replay protection</span></li>
+          </ul>
+        </div>
+      </div>
+      <div class="api-grid">
+        <article class="api-card">
+          <h3>Canonical request</h3>
+          <pre><code>METHOD\n
+PATH\n
+HOST\n
+X-AA-Timestamp: &lt;ts&gt;\n
+X-AA-Nonce: &lt;nonce&gt;\n
+&lt;sha256(request_body) as lowercase hex&gt;</code></pre>
+        </article>
+        <article class="api-card">
+          <h3>Signature derivation</h3>
+          <pre><code>signing_secret = HMAC_SHA256(api_secret, "AA-v1")
+signature = HMAC_SHA256(signing_secret, canonical_request)
+header_value = "sha256=" + signature.hex()</code></pre>
+        </article>
+        <article class="api-card">
+          <h3>Token exchange</h3>
+          <pre><code>POST /v1/auth/token
+Content-Type: application/json
+
+{ "api_key_id": "&lt;key id&gt;",
+  "client_assertion": "&lt;HS256 JWT signed with api_secret&gt;" }
+
+201 -> { "access_token": "...", "expires_in": 1800 }</code></pre>
+        </article>
+      </div>
+    </section>
+
+    <section class="section-shell" id="events" aria-labelledby="events-title">
+      <div class="section-heading-row">
+        <div>
+          <p class="overline">Authority events</p>
+          <h2 id="events-title">Ordered Event Append + Read</h2>
+        </div>
+        <span class="status-pill">payload_hash, never raw payload</span>
+      </div>
+      <div class="api-grid">
+        <article class="api-card">
+          <h3>POST /v1/events</h3>
+          <pre><code>Authorization: Bearer &lt;jwt&gt;
+X-AA-Signature: sha256=...
+X-AA-Timestamp: 1714435200
+X-AA-Nonce: 5b3...
+
+{
+  "parent_id": "evt_01H...",
+  "event_type": "tool_call",
+  "actor": "agent:reviewer",
+  "scope": ["fs.read:src/**"],
+  "expires_at": "2026-04-30T12:00:00Z",
+  "payload_hash": "sha256:..."
+}
+
+201 -> {
+  "event_id": "evt_01H...",
+  "sequence": 4217,
+  "prev_hash": "sha256:...",
+  "chain_hash": "sha256:...",
+  "signature": "ed25519:..."
+}</code></pre>
+        </article>
+        <article class="api-card">
+          <h3>GET /v1/events</h3>
+          <pre><code>?org=&lt;org_id&gt;&amp;parent_id=&lt;evt_id&gt;
+&amp;event_type=tool_call&amp;cursor=&lt;cur&gt;
+&amp;limit=50
+
+200 -> {
+  "events": [{ ... }],
+  "next_cursor": "...",
+  "has_more": true
+}</code></pre>
+        </article>
+        <article class="api-card">
+          <h3>GET /v1/events/{id}</h3>
+          <pre><code>200 -> single event with full
+chain context: ancestors[], children[],
+sibling_count, scanner_findings[].
+Includes signature + verification status.</code></pre>
+        </article>
+      </div>
+    </section>
+
+    <section class="section-shell" id="tree" aria-labelledby="tree-api-title">
+      <div class="section-heading-row">
+        <div>
+          <p class="overline">Tree queries</p>
+          <h2 id="tree-api-title">Inspect The Authority Graph</h2>
+        </div>
+        <span class="status-pill">DAG view, not a flat log</span>
+      </div>
+      <div class="api-grid">
+        <article class="api-card">
+          <h3>GET /v1/tree</h3>
+          <pre><code>?root=&lt;evt_id&gt;&amp;depth=10
+&amp;include=tool_call,human_gate,scanner
+
+200 -> {
+  "root": "evt_...",
+  "nodes": [{ id, parent_id, event_type, ... }],
+  "edges": [{ from, to, kind: "parent" }],
+  "metrics": { valid: 42, gates: 3, scanners: 5 }
+}</code></pre>
+        </article>
+        <article class="api-card">
+          <h3>GET /v1/tree/verify</h3>
+          <pre><code>?root=&lt;evt_id&gt;
+
+200 -> {
+  "chain_intact": true,
+  "signatures_valid": true,
+  "checked": 217,
+  "broken_links": []
+}</code></pre>
+        </article>
+        <article class="api-card">
+          <h3>GET /v1/tree/diff</h3>
+          <pre><code>?from=&lt;evt_a&gt;&amp;to=&lt;evt_b&gt;
+
+200 -> {
+  "added": [...], "removed": [...],
+  "changed_scopes": [...],
+  "common_ancestor": "evt_..."
+}</code></pre>
+        </article>
+      </div>
+    </section>
+
+    <section class="section-shell" id="scope" aria-labelledby="scope-title">
+      <div class="section-heading-row">
+        <div>
+          <p class="overline">Scope verification</p>
+          <h2 id="scope-title">Check An Action Against Its Authority</h2>
+        </div>
+        <span class="status-pill">Pre-execution gate</span>
+      </div>
+      <div class="api-grid">
+        <article class="api-card">
+          <h3>POST /v1/scope/verify</h3>
+          <pre><code>{
+  "actor": "agent:builder",
+  "parent_id": "evt_delegate",
+  "action": {
+    "kind": "tool_call",
+    "tool": "filesystem.write",
+    "target": "src/index.html"
+  }
+}
+
+200 -> {
+  "allowed": true,
+  "scope_chain": ["fs.write:src/**"],
+  "narrowed_at": "evt_delegate",
+  "expires_at": "2026-04-30T12:00:00Z"
+}</code></pre>
+        </article>
+        <article class="api-card">
+          <h3>Why scope narrows</h3>
+          <pre><code>Scope monotonically narrows from parent
+to child. A child cannot widen its scope
+beyond what the parent grant declared.
+
+Verifier walks the chain from action up
+to a signed grant, intersecting scopes,
+and refuses if the action's target falls
+outside the intersection.</code></pre>
+        </article>
+        <article class="api-card">
+          <h3>Failure modes</h3>
+          <pre><code>403 scope_exceeded
+403 scope_expired
+403 scope_revoked
+403 scope_unsigned_parent
+404 parent_not_found</code></pre>
+        </article>
+      </div>
+    </section>
+
+    <section class="section-shell" id="handoff" aria-labelledby="handoff-title">
+      <div class="section-heading-row">
+        <div>
+          <p class="overline">Agent-to-agent handoff</p>
+          <h2 id="handoff-title">Sign A Cross-Agent Delegation</h2>
+        </div>
+        <span class="status-pill">Same surface in MCP</span>
+      </div>
+      <div class="api-grid">
+        <article class="api-card">
+          <h3>POST /v1/handoff/sign</h3>
+          <pre><code>{
+  "sender": "agent:reviewer",
+  "receiver": "agent:builder",
+  "parent_id": "evt_review_done",
+  "scope": ["fs.write:dist/**"],
+  "expires_at": "2026-04-30T13:00:00Z",
+  "payload_hash": "sha256:..."
+}
+
+201 -> {
+  "handoff_id": "hof_01H...",
+  "event_id": "evt_01H...",
+  "signature": "ed25519:..."
+}</code></pre>
+        </article>
+        <article class="api-card">
+          <h3>POST /v1/handoff/accept</h3>
+          <pre><code>{
+  "handoff_id": "hof_01H...",
+  "receiver_signature": "ed25519:..."
+}
+
+200 -> { "accepted": true,
+         "event_id": "evt_..." }</code></pre>
+        </article>
+        <article class="api-card">
+          <h3>GET /v1/handoffs</h3>
+          <pre><code>?receiver=agent:builder&amp;status=pending
+
+200 -> {
+  "handoffs": [{ id, sender, scope,
+                 expires_at, ... }]
+}</code></pre>
+        </article>
+      </div>
+    </section>
+
+    <section class="section-shell" id="bundles" aria-labelledby="bundles-title">
+      <div class="section-heading-row">
+        <div>
+          <p class="overline">Bundle verification</p>
+          <h2 id="bundles-title">Inspect An .authority Container</h2>
+        </div>
+        <span class="status-pill">Hashes, not raw payloads</span>
+      </div>
+      <div class="api-grid">
+        <article class="api-card">
+          <h3>POST /v1/bundles/verify</h3>
+          <pre><code>multipart/form-data with file=&lt;.authority&gt;
+
+200 -> {
+  "bundle_id": "bnd_01H...",
+  "manifest_hash": "sha256:...",
+  "signature_valid": true,
+  "scope_declared": [...],
+  "expires_at": "...",
+  "scanner_findings": []
+}</code></pre>
+        </article>
+        <article class="api-card">
+          <h3>GET /v1/bundles/{id}</h3>
+          <pre><code>200 -> bundle metadata only.
+Raw bundle bytes are NEVER returned by
+this endpoint; only manifest, scope,
+signature, and verification state.</code></pre>
+        </article>
+        <article class="api-card">
+          <h3>POST /v1/bundles/revoke</h3>
+          <pre><code>{ "bundle_id": "bnd_01H...",
+  "reason": "scope_drift" }
+
+200 -> { "revoked": true,
+         "revocation_id": "rev_01H..." }</code></pre>
+        </article>
+      </div>
+    </section>
+
+    <section class="section-shell" aria-labelledby="examples-title">
+      <div class="section-heading-row">
+        <div>
+          <p class="overline">Code samples</p>
+          <h2 id="examples-title">Same Call, Three Languages</h2>
+        </div>
+        <span class="status-pill">curl, Python, TypeScript</span>
+      </div>
+      <div class="api-grid">
+        <article class="api-card">
+          <h3>curl</h3>
+          <pre><code>TS=$(date +%s)
+NONCE=$(uuidgen)
+BODY='{"parent_id":"evt_x","event_type":"tool_call","payload_hash":"sha256:..."}'
+HASH=$(echo -n "$BODY" | sha256sum | cut -d' ' -f1)
+CANON="POST\n/v1/events\nafaprotocol.onrender.com\nX-AA-Timestamp: $TS\nX-AA-Nonce: $NONCE\n$HASH"
+SIG=$(printf "$CANON" | openssl dgst -sha256 -hmac "$AA_SIGNING_SECRET" -hex | awk '{print $2}')
+
+curl -sS https://afaprotocol.onrender.com/v1/events \
+  -H "Authorization: Bearer $AA_JWT" \
+  -H "X-AA-Signature: sha256=$SIG" \
+  -H "X-AA-Timestamp: $TS" \
+  -H "X-AA-Nonce: $NONCE" \
+  -d "$BODY"</code></pre>
+        </article>
+        <article class="api-card">
+          <h3>Python</h3>
+          <pre><code>import hashlib, hmac, time, uuid, requests
+
+BODY = b'{"parent_id":"evt_x","event_type":"tool_call","payload_hash":"sha256:..."}'
+ts, nonce = str(int(time.time())), str(uuid.uuid4())
+body_hash = hashlib.sha256(BODY).hexdigest()
+canonical = f"POST\n/v1/events\nafa.ektorus.com\nX-AA-Timestamp: {ts}\nX-AA-Nonce: {nonce}\n{body_hash}"
+sig = hmac.new(SIGNING_SECRET, canonical.encode(), hashlib.sha256).hexdigest()
+
+requests.post("https://afaprotocol.onrender.com/v1/events",
+  data=BODY,
+  headers={
+    "Authorization": f"Bearer {jwt}",
+    "X-AA-Signature": f"sha256={sig}",
+    "X-AA-Timestamp": ts,
+    "X-AA-Nonce": nonce,
+  })</code></pre>
+        </article>
+        <article class="api-card">
+          <h3>TypeScript</h3>
+          <pre><code>import { createHash, createHmac, randomUUID } from "node:crypto";
+
+const body = JSON.stringify({ parent_id, event_type, payload_hash });
+const ts = String(Math.floor(Date.now() / 1000));
+const nonce = randomUUID();
+const bodyHash = createHash("sha256").update(body).digest("hex");
+const canonical = ["POST","/v1/events","afa.ektorus.com",
+  `X-AA-Timestamp: ${ts}`,`X-AA-Nonce: ${nonce}`,bodyHash].join("\n");
+const sig = createHmac("sha256", signingSecret).update(canonical).digest("hex");
+
+await fetch("https://afaprotocol.onrender.com/v1/events", {
+  method: "POST", body,
+  headers: {
+    Authorization: `Bearer ${jwt}`,
+    "X-AA-Signature": `sha256=${sig}`,
+    "X-AA-Timestamp": ts,
+    "X-AA-Nonce": nonce,
+    "Content-Type": "application/json",
+  },
+});</code></pre>
+        </article>
+      </div>
+    </section>
+
+    <section class="section-shell" id="errors" aria-labelledby="errors-title">
+      <div class="section-heading-row">
+        <div>
+          <p class="overline">Error contract</p>
+          <h2 id="errors-title">Standard Codes And Bodies</h2>
+        </div>
+        <span class="status-pill">Problem-Details JSON</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>HTTP</th>
+              <th>code</th>
+              <th>Meaning</th>
+              <th>Caller action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>400</td><td><code>bad_request</code></td><td>Body schema invalid</td><td>Fix payload, retry</td></tr>
+            <tr><td>401</td><td><code>auth_required</code></td><td>Missing or expired JWT</td><td>Refresh token via /auth/token</td></tr>
+            <tr><td>401</td><td><code>signature_invalid</code></td><td>HMAC mismatch or stale timestamp</td><td>Re-sign with correct ts/nonce</td></tr>
+            <tr><td>403</td><td><code>scope_exceeded</code></td><td>Action falls outside scope chain</td><td>Request a wider grant from parent</td></tr>
+            <tr><td>403</td><td><code>scope_expired</code></td><td>Authority chain expired</td><td>Re-issue parent grant</td></tr>
+            <tr><td>403</td><td><code>scope_revoked</code></td><td>Parent or self was revoked</td><td>Stop; investigate revocation reason</td></tr>
+            <tr><td>404</td><td><code>parent_not_found</code></td><td>parent_id unknown to ledger</td><td>Sync local events first</td></tr>
+            <tr><td>409</td><td><code>chain_conflict</code></td><td>prev_hash does not match server head</td><td>Pull latest, replay</td></tr>
+            <tr><td>413</td><td><code>payload_too_large</code></td><td>Body exceeds tier cap</td><td>Split into multiple events</td></tr>
+            <tr><td>429</td><td><code>rate_limited</code></td><td>Per-token quota exhausted</td><td>Honour <code>Retry-After</code> header</td></tr>
+            <tr><td>500</td><td><code>internal_error</code></td><td>Server fault — already alerted</td><td>Retry with exponential backoff</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="render-panel">
+        <h3>Error body</h3>
+        <pre><code>{
+  "type": "https://afaprotocol.onrender.com/errors/scope_exceeded",
+  "title": "Scope exceeded",
+  "status": 403,
+  "code": "scope_exceeded",
+  "detail": "tool 'filesystem.write' on 'logs/secret.txt' is outside scope ['fs.write:src/**']",
+  "trace_id": "trc_01H..."
+}</code></pre>
+      </div>
+    </section>
+
+    <section class="section-shell" aria-labelledby="conventions-title">
+      <div class="section-heading-row">
+        <div>
+          <p class="overline">Conventions</p>
+          <h2 id="conventions-title">IDs, Hashes, Timestamps, Pagination</h2>
+        </div>
+        <span class="status-pill">Stable across endpoints</span>
+      </div>
+      <div class="two-column">
+        <div class="conserved-list">
+          <h3>Identifiers</h3>
+          <ul>
+            <li><strong>Events</strong><span><code>evt_</code> + Crockford ULID (26 chars)</span></li>
+            <li><strong>Bundles</strong><span><code>bnd_</code> + ULID</span></li>
+            <li><strong>Handoffs</strong><span><code>hof_</code> + ULID</span></li>
+            <li><strong>Revocations</strong><span><code>rev_</code> + ULID</span></li>
+            <li><strong>Traces</strong><span><code>trc_</code> + ULID, returned on every response</span></li>
+          </ul>
+        </div>
+        <div class="conserved-list">
+          <h3>Hashes &amp; signatures</h3>
+          <ul>
+            <li><strong>Hash format</strong><span><code>sha256:&lt;64-hex&gt;</code> — never raw bytes</span></li>
+            <li><strong>Chain hash</strong><span>sha256 of canonical-JSON event with all fields except <code>signature</code></span></li>
+            <li><strong>Signature</strong><span><code>ed25519:&lt;base64url-no-padding&gt;</code></span></li>
+            <li><strong>Verifier key</strong><span>fingerprint <code>sha256:&lt;first 16 hex&gt;...</code></span></li>
+          </ul>
+        </div>
+      </div>
+      <div class="two-column">
+        <div class="conserved-list">
+          <h3>Timestamps</h3>
+          <ul>
+            <li><strong>Wire format</strong><span>RFC 3339 / ISO 8601 in UTC, e.g. <code>2026-04-30T12:00:00Z</code></span></li>
+            <li><strong>Signature timestamps</strong><span>Unix seconds (integer string) in <code>X-AA-Timestamp</code></span></li>
+            <li><strong>Skew tolerance</strong><span>±300 seconds at the auth layer</span></li>
+          </ul>
+        </div>
+        <div class="conserved-list">
+          <h3>Pagination</h3>
+          <ul>
+            <li><strong>Style</strong><span>opaque cursor — never numeric offsets</span></li>
+            <li><strong>Limit</strong><span>default 50, max 500 per request</span></li>
+            <li><strong>Headers</strong><span><code>Link: &lt;next&gt;; rel="next"</code> alongside JSON cursor</span></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-shell" aria-labelledby="local-first-title">
+      <div class="section-heading-row">
+        <div>
+          <p class="overline">Local-first reminder</p>
+          <h2 id="local-first-title">Most Of This Works Without The API</h2>
+        </div>
+        <span class="status-pill">CLI + MCP cover the core</span>
+      </div>
+      <div class="render-panel">
+        <pre><code>aa init                      # initialise local authority tree
+aa tree show                 # render the local merkle tree
+aa tree verify               # check chain integrity locally
+aa scanner run               # run the scanner on local artifacts
+aa bundle build              # produce a sealed .authority container
+aa bundle verify file.authority   # verify any .authority offline
+aa mcp serve                 # expose authority operations via MCP</code></pre>
+        <div>
+          <h3>When you actually need the hosted API</h3>
+          <ol>
+            <li>Cross-host federation between two agent runtimes.</li>
+            <li>Compliance exports for an organisation-wide audit.</li>
+            <li>Tamper-evident sync of local events to a hosted ledger.</li>
+            <li>Bundle revocation across consumers you do not control.</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>Agent Authority Protocol</span>
+    <span>API reference v1 — base url afa.ektorus.com</span>
+  </footer>
+</body>
+</html>

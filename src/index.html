@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Agent Authority Protocol workbench for ordered agent execution, OpenClaw, MCP, scanner hooks, and authority-tree inspection." />
+  <title>Agent Authority Protocol</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="overline">Agent Authority Protocol</p>
+      <h1>Authority Workbench</h1>
+    </div>
+    <nav aria-label="Workbench sections">
+      <a href="#tree">Tree</a>
+      <a href="#ordered-chain">Order</a>
+      <a href="#agents-hooks">Agents</a>
+      <a href="#api-usage">API</a>
+      <a href="api-docs.html">API Docs</a>
+      <a href="#render">Render</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero-band" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="overline">Local-first governance layer</p>
+        <h2 id="hero-title">Every agentic action gets a signed parent, declared scope, expiry, payload digest, and position in an authority tree.</h2>
+        <div class="why-order-panel" aria-label="Why order matters">
+          <h3>Order Is Governance</h3>
+          <ul>
+            <li><strong>Signed parent</strong><span>every action is accountable to an upstream grant</span></li>
+            <li><strong>Scope narrowing</strong><span>capabilities cannot expand silently as work descends</span></li>
+            <li><strong>Digest hashing</strong><span>payloads are tamper-evident without being published</span></li>
+            <li><strong>Fork visibility</strong><span>parallel branches stay adjacent but independently auditable</span></li>
+          </ul>
+        </div>
+      </div>
+      <div class="health-grid" aria-label="Authority health metrics">
+        <article><span>Authority</span><strong id="metricAuthority">0</strong><small>valid links</small></article>
+        <article><span>Tool Pairs</span><strong id="metricToolPairs">0</strong><small>call/result pairs</small></article>
+        <article><span>Human Gates</span><strong id="metricGates">0</strong><small>approval nodes</small></article>
+        <article><span>Root Hash</span><strong id="metricRootHash">sha</strong><small>demo checkpoint</small></article>
+      </div>
+    </section>
+
+    <section class="section-shell" id="tree" aria-labelledby="tree-title">
+      <div class="section-heading-row">
+        <div>
+          <p class="overline">Authority tree</p>
+          <h2 id="tree-title">Ordered Execution Graph</h2>
+        </div>
+        <div class="segmented" role="group" aria-label="Tree filters">
+          <button class="seg active" data-filter="all">All</button>
+          <button class="seg" data-filter="tool_call">Tools</button>
+          <button class="seg" data-filter="human_gate">Gates</button>
+          <button class="seg" data-filter="scanner">Scanner</button>
+        </div>
+      </div>
+      <div class="workbench-grid">
+        <div class="tree-panel">
+          <svg id="authorityTree" viewBox="0 0 980 520" role="img" aria-label="Authority tree visualization"></svg>
+        </div>
+        <aside class="inspector" aria-live="polite">
+          <p class="overline">Selected event</p>
+          <h3 id="eventTitle">Root Authority</h3>
+          <dl id="eventDetails"></dl>
+        </aside>
+      </div>
+      <div class="legend-grid" aria-label="Node legend">
+        <div><span class="legend-swatch valid"></span><strong>Valid</strong><small>scope checked, digest linked</small></div>
+        <div><span class="legend-swatch gate"></span><strong>Gate</strong><small>human approval or merge point</small></div>
+        <div><span class="legend-swatch scanner"></span><strong>Scanner</strong><small>automated release gate</small></div>
+        <div><span class="legend-swatch blocked"></span><strong>Blocked</strong><small>revoked or out of policy</small></div>
+      </div>
+    </section>
+
+    <section class="section-shell" id="ordered-chain" aria-labelledby="ordered-title">
+      <div class="section-heading-row">
+        <div>
+          <p class="overline">Ordered execution rationale</p>
+          <h2 id="ordered-title">Order Is The Conserved Quantity</h2>
+        </div>
+        <span class="status-pill">Hashes, not private payloads</span>
+      </div>
+      <div class="two-column">
+        <div class="prompt-stack" id="promptStack" aria-label="Ordered prompt chain"></div>
+        <div class="conserved-list">
+          <h3>Conserved Quantities</h3>
+          <ul>
+            <li><strong>Authority</strong><span>every event resolves to a valid parent</span></li>
+            <li><strong>Scope</strong><span>tool capabilities do not expand silently</span></li>
+            <li><strong>Consent</strong><span>human gates are explicit policy events</span></li>
+            <li><strong>Auditability</strong><span>payloads are hashed; structure remains inspectable</span></li>
+            <li><strong>Locality</strong><span>the core works before hosted sync exists</span></li>
+            <li><strong>Sanitization</strong><span>public artifacts avoid private lineage</span></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-shell" aria-labelledby="fork-title">
+      <div class="section-heading-row">
+        <div>
+          <p class="overline">Vertical and adjacent order</p>
+          <h2 id="fork-title">Forks Across Layers</h2>
+        </div>
+        <span class="status-pill">DAG, not flat logs</span>
+      </div>
+      <div class="fork-grid">
+        <article>
+          <h3>Vertical</h3>
+          <p>Human root -> delegation -> agent -> tool call -> result. Scope narrows as work descends.</p>
+        </article>
+        <article>
+          <h3>Adjacent</h3>
+          <p>Sibling agents, tools, or scanners share a parent while preserving independent branch state.</p>
+        </article>
+        <article>
+          <h3>Merge</h3>
+          <p>A human gate or policy event gathers branch outputs and authorizes the next path.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section-shell" id="agents-hooks" aria-labelledby="agents-title">
+      <div class="section-heading-row">
+        <div>
+          <p class="overline">OpenClaw + MCP engagement</p>
+          <h2 id="agents-title">Agents, Hooks, And Tool Pairs</h2>
+        </div>
+        <button class="command-button" id="replayButton" type="button">Replay Chain</button>
+      </div>
+      <div class="agent-hook-layout">
+        <div class="agent-grid" id="agentGrid" aria-label="Authority agents"></div>
+        <div class="hook-rail" id="hookRail" aria-label="Hook lifecycle rail"></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Call</th>
+              <th>Actor</th>
+              <th>Tool</th>
+              <th>Policy</th>
+              <th>Result</th>
+              <th>Digest</th>
+            </tr>
+          </thead>
+          <tbody id="toolPairRows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section-shell" id="api-usage" aria-labelledby="api-title">
+      <div class="section-heading-row">
+        <div>
+          <p class="overline">API usage</p>
+          <h2 id="api-title">CLI, MCP, And REST Surface</h2>
+        </div>
+        <span class="status-pill">OpenClaw first. MCP everywhere else.</span>
+      </div>
+      <p style="margin: 0 0 1rem 0;">Full reference at <a href="api-docs.html"><strong>api-docs.html</strong></a> — events, tree, scope, handoff, bundles, errors, and code samples in curl / Python / TypeScript.</p>
+      <div class="api-grid">
+        <article class="api-card">
+          <h3>CLI</h3>
+          <pre><code>aa init --openclaw
+aa openclaw doctor
+aa tree tail --limit 20
+aa scanner run --profile agent-authority-public</code></pre>
+        </article>
+        <article class="api-card">
+          <h3>MCP</h3>
+          <pre><code>{
+  "tool": "aa_handoff_sign",
+  "arguments": {
+    "sender": "agent:reviewer",
+    "receiver": "agent:builder",
+    "payload_hash": "sha256:..."
+  }
+}</code></pre>
+        </article>
+        <article class="api-card">
+          <h3>REST</h3>
+          <pre><code>POST /v1/events
+Authorization: Bearer &lt;token&gt;
+Content-Type: application/json
+
+{
+  "parent_id": "evt_delegate",
+  "event_type": "tool_call",
+  "payload_hash": "sha256:..."
+}</code></pre>
+        </article>
+      </div>
+    </section>
+
+    <section class="section-shell" aria-labelledby="bundle-title">
+      <div class="section-heading-row">
+        <div>
+          <p class="overline">Bundle and scanner kit</p>
+          <h2 id="bundle-title">Authority Bundle Inspector</h2>
+        </div>
+        <span class="status-pill">.authority verifier</span>
+      </div>
+      <div class="bundle-grid" id="bundleGrid"></div>
+      <div class="bundle-grid">
+        <article class="bundle-card" id="verifyAuthorityCard">
+          <h3>Verify .authority bundle</h3>
+          <p>RAM-only fetch and signature check of the sample sealed bundle.</p>
+          <button class="command-button" id="verifyAuthorityButton" type="button">Run verify</button>
+          <code id="verifyAuthorityStatus">idle</code>
+        </article>
+      </div>
+    </section>
+
+    <section class="section-shell" id="render" aria-labelledby="render-title">
+      <div class="section-heading-row">
+        <div>
+          <p class="overline">Render service</p>
+          <h2 id="render-title">Static Public Surface</h2>
+        </div>
+        <span class="status-pill">No secrets in browser</span>
+      </div>
+      <div class="render-panel">
+        <pre><code>Service: agent-authority-protocol
+      Runtime: static
+      Build: node scripts/build.mjs
+      Publish: dist
+      API base: <span id="apiBaseLabel">https://afaprotocol.onrender.com</span></code></pre>
+        <div>
+          <h3>Step Order</h3>
+          <ol>
+            <li>Build local workbench.</li>
+            <li>Run scanner and hook checks.</li>
+            <li>Deploy static surface on Render.</li>
+            <li>Keep OpenClaw and MCP local-first.</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>Agent Authority Protocol</span>
+    <span>Ordered agent execution without raw reasoning leakage</span>
+  </footer>
+  <!-- RAM-only deploy: bootstrap injects CSS via <style>, runs UI_JS via new Function() -->
+  <!-- Legacy <script src="static/*"> tags removed — innerHTML never executes them anyway -->
+  <script>
+    (function () {
+      var btn = document.getElementById("verifyAuthorityButton");
+      var status = document.getElementById("verifyAuthorityStatus");
+      if (!btn || !status || !window.AfaBundle) return;
+      btn.addEventListener("click", function () {
+        status.textContent = "verifying...";
+        window.AfaBundle.verifySignatures().then(function (r) {
+          var sectionCount = Object.keys(r.sections || {}).length;
+          status.textContent = r.ok ? "pass (" + sectionCount + " sections)" : "fail";
+        }).catch(function (err) {
+          status.textContent = "error: " + (err && err.message ? err.message : "unknown");
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Agent Authority Protocol — local-first authority layer for agent systems. RAM-only sealed bundle deploy." />
+  <title>Agent Authority Protocol</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://afaprotocol.onrender.com" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root { --bg:#FAFAF9; --surface:#FFFFFF; --border:#E7E5E4; --text:#44403C; --muted:#78716C; --accent:#E8751A; }
+    *,*::before,*::after { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:'Instrument Sans', system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+    #boot-root { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:1rem; }
+    .gate-card { background:var(--surface); border:1px solid var(--border); padding:2.5rem; max-width:30rem; width:100%; }
+    .gate-overline { font-family:'JetBrains Mono', monospace; font-size:0.7rem; letter-spacing:0.16em; text-transform:uppercase; color:var(--muted); margin-bottom:0.75rem; }
+    .gate-card h1 { font-size:1.5rem; font-weight:600; line-height:1.25; margin-bottom:0.5rem; }
+    .gate-card p { font-size:0.9rem; color:var(--muted); line-height:1.5; margin-bottom:1.5rem; }
+    .gate-input { display:block; width:100%; padding:0.85rem 1rem; border:1px solid var(--border); background:var(--surface); font-size:1rem; font-family:'JetBrains Mono', monospace; margin-bottom:1rem; color:var(--text); }
+    .gate-input:focus { outline:2px solid var(--accent); outline-offset:-2px; }
+    .gate-btn { display:block; width:100%; padding:0.85rem 1rem; border:1px solid var(--accent); background:var(--accent); color:#fff; font-size:0.85rem; font-weight:600; letter-spacing:0.08em; text-transform:uppercase; font-family:inherit; cursor:pointer; }
+    .gate-btn:hover { background:#fff; color:var(--accent); }
+    .gate-error { color:#c0392b; font-size:0.85rem; margin-top:0.75rem; min-height:1.25rem; font-family:'JetBrains Mono', monospace; }
+    .gate-fineprint { font-size:0.75rem; color:var(--muted); margin-top:1.75rem; line-height:1.6; padding-top:1.5rem; border-top:1px solid var(--border); }
+    .gate-fineprint code { font-size:0.7rem; padding:0.1rem 0.3rem; background:var(--bg); border:1px solid var(--border); }
+    #boot-status { font-family:'JetBrains Mono', monospace; font-size:0.85rem; color:var(--muted); padding:1rem; }
+    #boot-status .step { margin:0.25rem 0; }
+    #boot-status .ok { color:#15803d; }
+    #boot-status .fail { color:#c0392b; }
+  </style>
+</head>
+<body>
+  <div id="boot-root">
+    <div class="gate-card" id="gate-card" hidden>
+      <p class="gate-overline">Agent Authority Protocol</p>
+      <h1>Preview Access</h1>
+      <p>This deploy is in preview. Enter the access code to load the sealed authority bundle.</p>
+      <form id="gate-form">
+        <input type="password" id="gate-input" class="gate-input" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="access code" required />
+        <button type="submit" class="gate-btn">Unlock</button>
+      </form>
+      <div class="gate-error" id="gate-error" aria-live="polite"></div>
+      <div class="gate-fineprint">
+        Bundle is sealed with <code>HMAC-SHA256</code> + per-section <code>Ed25519</code>. Verified by your browser via WebCrypto. Payload bytes never touch <code>localStorage</code>, <code>IndexedDB</code>, service-worker cache, or disk. RAM-only by construction.
+      </div>
+    </div>
+    <div id="boot-status" hidden></div>
+  </div>
+
+  <script>
+  // ----- Bootstrap (RAM-only) -----------------------------------------
+  // Render serves only this file + bundle.authority + static/bundle.pub.
+  // Everything else (workbench HTML, CSS, JS) is in the bundle and is
+  // injected from RAM after WebCrypto verification.
+  (function () {
+    "use strict";
+
+    // SHA-256 of the gate access code, baked at build time.
+    const GATE_HASH = "__GATE_HASH__";
+    const SESSION_KEY = "afa.gate.v1";
+
+    const MAGIC = new Uint8Array([0x41, 0x41, 0x55, 0x01]); // "AAU\x01"
+    const HEADER_SIZE = 40;
+    const SECTION_ENTRY_SIZE = 10;
+    const SEAL_KEY_LABEL = new TextEncoder().encode("agent-authority-bundle-seal-v1");
+
+    const SECTION_SIGNATURES = 0x0007;
+    const SECTION_UI_HTML = 0x0008;
+    const SECTION_UI_CSS = 0x0009;
+    const SECTION_UI_JS = 0x000A;
+    const SECTION_UI_ASSETS = 0x000B;
+    const SECTION_UI_ASSETS_BLOB = 0x000C;
+
+    const BUNDLE_URL = "bundle.authority";
+    const PUBLIC_KEY_URL = "static/bundle.pub";
+
+    const gateCard = document.getElementById("gate-card");
+    const gateForm = document.getElementById("gate-form");
+    const gateInput = document.getElementById("gate-input");
+    const gateError = document.getElementById("gate-error");
+    const bootStatus = document.getElementById("boot-status");
+
+    function showStatus(html) { bootStatus.hidden = false; gateCard.hidden = true; bootStatus.innerHTML = html; }
+    function showGate() { gateCard.hidden = false; bootStatus.hidden = true; gateInput.focus(); }
+    function appendStep(text, cls) {
+      const div = document.createElement("div");
+      div.className = "step" + (cls ? " " + cls : "");
+      div.textContent = text;
+      bootStatus.appendChild(div);
+    }
+
+    async function sha256Hex(text) {
+      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+      return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    async function fetchBytes(url) {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new Error("fetch " + url + " -> " + res.status);
+      return new Uint8Array(await res.arrayBuffer());
+    }
+
+    function constantTimeEqual(a, b) {
+      if (a.length !== b.length) return false;
+      let diff = 0;
+      for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+      return diff === 0;
+    }
+
+    function parseHeaderAndTable(buf) {
+      if (buf.length < HEADER_SIZE) throw new Error("bundle too small");
+      for (let i = 0; i < MAGIC.length; i++) if (buf[i] !== MAGIC[i]) throw new Error("bad magic");
+      const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+      const sectionCount = dv.getUint16(6, true);
+      const storedHmac = buf.slice(8, 40);
+      const sections = [];
+      for (let i = 0; i < sectionCount; i++) {
+        const o = HEADER_SIZE + i * SECTION_ENTRY_SIZE;
+        sections.push({
+          type: dv.getUint16(o, true),
+          offset: dv.getUint32(o + 2, true),
+          size: dv.getUint32(o + 6, true)
+        });
+      }
+      return { storedHmac, sections };
+    }
+
+    async function deriveSealKey(publicKeyRaw) {
+      const labelKey = await crypto.subtle.importKey(
+        "raw", SEAL_KEY_LABEL, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+      );
+      const sealKeyBytes = new Uint8Array(await crypto.subtle.sign("HMAC", labelKey, publicKeyRaw));
+      return crypto.subtle.importKey(
+        "raw", sealKeyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+      );
+    }
+
+    async function loadAndVerifyBundle() {
+      showStatus("");
+      appendStep("fetch bundle.authority + bundle.pub");
+      const [bundleBytes, publicKeyRaw] = await Promise.all([
+        fetchBytes(BUNDLE_URL),
+        fetchBytes(PUBLIC_KEY_URL)
+      ]);
+      appendStep("parse header + section table", "ok");
+      const { storedHmac, sections } = parseHeaderAndTable(bundleBytes);
+
+      appendStep("verify HMAC seal");
+      const sealKey = await deriveSealKey(publicKeyRaw);
+      const sealPayload = bundleBytes.slice(HEADER_SIZE, bundleBytes.length);
+      const computed = new Uint8Array(await crypto.subtle.sign("HMAC", sealKey, sealPayload));
+      if (!constantTimeEqual(computed, storedHmac)) throw new Error("HMAC seal mismatch");
+      appendStep("HMAC seal OK", "ok");
+
+      const publicKey = await crypto.subtle.importKey(
+        "raw", publicKeyRaw, { name: "Ed25519" }, false, ["verify"]
+      );
+
+      const sectionMap = new Map();
+      for (const s of sections) sectionMap.set(s.type, bundleBytes.slice(s.offset, s.offset + s.size));
+
+      appendStep("verify per-section Ed25519 signatures");
+      const sigBytes = sectionMap.get(SECTION_SIGNATURES);
+      if (!sigBytes) throw new Error("missing SIGNATURES section");
+      const sigBlob = JSON.parse(new TextDecoder().decode(sigBytes));
+      let allOk = true;
+      for (const [typeStr, b64] of Object.entries(sigBlob.signatures || {})) {
+        const type = Number(typeStr);
+        const data = sectionMap.get(type);
+        if (!data) { allOk = false; continue; }
+        const sig = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        const ok = await crypto.subtle.verify("Ed25519", publicKey, sig, data);
+        if (!ok) allOk = false;
+      }
+      if (!allOk) throw new Error("signature verification failed");
+      appendStep("all signatures verified", "ok");
+
+      return { sectionMap, sigBlob, publicKey };
+    }
+
+    function injectWorkbench(state) {
+      appendStep("inject workbench from RAM");
+      const dec = new TextDecoder();
+      const cssBytes = state.sectionMap.get(SECTION_UI_CSS);
+      const htmlBytes = state.sectionMap.get(SECTION_UI_HTML);
+      const jsBytes = state.sectionMap.get(SECTION_UI_JS);
+      if (!cssBytes || !htmlBytes || !jsBytes) throw new Error("missing UI section");
+
+      const styleEl = document.createElement("style");
+      styleEl.id = "afa-workbench-css";
+      styleEl.textContent = dec.decode(cssBytes);
+      document.head.appendChild(styleEl);
+
+      const parser = new DOMParser();
+      const parsed = parser.parseFromString(dec.decode(htmlBytes), "text/html");
+      document.body.innerHTML = parsed.body.innerHTML;
+
+      const ui = Object.freeze({
+        getSection(type) {
+          const v = state.sectionMap.get(type);
+          return v ? v.slice() : null;
+        },
+        verifySignatures: () => Promise.resolve({ ok: true, sections: { ...state.sigBlob.signatures } }),
+        openDocument(name) {
+          const assetsRaw = state.sectionMap.get(SECTION_UI_ASSETS);
+          const blob = state.sectionMap.get(SECTION_UI_ASSETS_BLOB);
+          if (!assetsRaw || !blob) return false;
+          const manifest = JSON.parse(new TextDecoder().decode(assetsRaw));
+          const entry = manifest.documents && manifest.documents[name];
+          if (!entry) return false;
+          const slice = blob.slice(entry.offset, entry.offset + entry.length);
+          const parsed = new DOMParser().parseFromString(new TextDecoder().decode(slice), "text/html");
+          document.body.innerHTML = parsed.body.innerHTML;
+          if (parsed.title) document.title = parsed.title;
+          return true;
+        }
+      });
+      Object.defineProperty(window, "AfaBundle", { value: ui, writable: false, configurable: false });
+
+      // Click-intercept api-docs.html link in the workbench so it loads from RAM.
+      document.body.addEventListener("click", (ev) => {
+        const a = ev.target.closest("a[href='api-docs.html']");
+        if (!a) return;
+        ev.preventDefault();
+        window.AfaBundle.openDocument("api-docs.html");
+      }, true);
+
+      // Run UI_JS via new Function (NOT eval). app.js depends on AfaBundle being ready.
+      const jsText = dec.decode(jsBytes);
+      try {
+        new Function(jsText)();
+      } catch (err) {
+        console.error("UI_JS execution error", err);
+      }
+      appendStep("workbench live", "ok");
+    }
+
+    async function unlock() {
+      try {
+        const state = await loadAndVerifyBundle();
+        injectWorkbench(state);
+      } catch (err) {
+        showStatus("");
+        appendStep("FAILED: " + (err && err.message ? err.message : String(err)), "fail");
+      }
+    }
+
+    function isUnlocked() {
+      try { return sessionStorage.getItem(SESSION_KEY) === "1"; } catch (_e) { return false; }
+    }
+    function markUnlocked() {
+      try { sessionStorage.setItem(SESSION_KEY, "1"); } catch (_e) {}
+    }
+
+    if (isUnlocked()) {
+      unlock();
+    } else {
+      showGate();
+      gateForm.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        gateError.textContent = "";
+        const code = gateInput.value;
+        const got = await sha256Hex(code);
+        if (got === GATE_HASH) {
+          markUnlocked();
+          unlock();
+        } else {
+          gateError.textContent = "incorrect access code";
+          gateInput.value = "";
+          gateInput.focus();
+        }
+      });
+    }
+  })();
+  </script>
+</body>
+</html>

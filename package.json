@@ -1,0 +1,14 @@
+{
+  "name": "agent-authority-public",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Agent Authority Protocol public static workbench",
+  "scripts": {
+    "prebuild": "node scripts/scan-public.mjs",
+    "build": "node scripts/build.mjs",
+    "postbuild": "node scripts/scan-public.mjs --postbuild",
+    "dev:dashboard:local": "python ../../scripts/agent_authority_dashboard_server.py",
+    "check": "node scripts/build.mjs --check",
+    "scan": "node scripts/scan-public.mjs"
+  }
+}
